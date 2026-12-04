@@ -53,10 +53,6 @@ export type Me = {
 
 export type NetworkOption = { id: number; name: string; network_id: string };
 
-// Must equal DRF `PAGE_SIZE` (config/settings.py) — the API gives no page size
-// back, so a mismatch makes both the "x–y dari n" label and the page count lie.
-export const PAGE_SIZE = 100;
-
 // Role groups present in Django Groups (members.rbac mirrors these server-side).
 export const SUPPORT_ROLES = new Set(["Support"]);
 export const SALES_ROLES = new Set(["Sales"]);

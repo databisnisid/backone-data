@@ -39,7 +39,6 @@ import {
   isSupport,
   linkDetail,
   type Me,
-  PAGE_SIZE,
   type SiteLink,
   type SiteRow,
   visibleColumns,
@@ -173,6 +172,10 @@ export function SitesView() {
   const [me, setMe] = React.useState<Me | null>(null);
   const [rows, setRows] = React.useState<SiteRow[]>([]);
   const [total, setTotal] = React.useState(0);
+  // The API owns the page size (DRF `PAGE_SIZE`); a full page is the only place
+  // it is visible, so the label can never disagree with what was served.
+  const [pageSize, setPageSize] = React.useState(0);
+  const [hasNext, setHasNext] = React.useState(false);
   const [page, setPage] = React.useState(1);
   const [search, setSearch] = React.useState("");
   const [providers, setProviders] = React.useState<string[]>([]);
@@ -233,6 +236,10 @@ export function SitesView() {
       const data = await fetchSites({ page, search, providers, groups, sdwan, status, networks });
       setRows(data.results);
       setTotal(data.count);
+      setHasNext(Boolean(data.next));
+      // A full page (one with `next`) reveals the served size; page 1 reveals it
+      // for small result sets too. Later partial pages keep the known size.
+      if (page === 1 || data.next) setPageSize(data.results.length);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -269,9 +276,8 @@ export function SitesView() {
   const cols = visibleColumns(me);
   const headerList = headersFor(cols);
   const colSpan = headerList.length + 1;
-  const pageCount = Math.max(Math.ceil(total / PAGE_SIZE), 1);
+  const pageCount = pageSize ? Math.max(Math.ceil(total / pageSize), 1) : page;
   const hasPrev = page > 1;
-  const hasNext = page < pageCount;
 
   let body: React.ReactNode;
   if (loading) {
@@ -365,7 +371,7 @@ export function SitesView() {
           <div className="text-muted-foreground text-sm">
             {rows.length === 0
               ? `0 dari ${total} situs`
-              : `${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + rows.length} dari ${total} situs`}
+              : `${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + rows.length} dari ${total} situs`}
           </div>
         </div>
         <div className="flex items-center gap-2">
