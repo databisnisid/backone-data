@@ -363,7 +363,9 @@ export function SitesView() {
         <div>
           <div className="font-medium tracking-tight">Sites</div>
           <div className="text-muted-foreground text-sm">
-            {total} dari {total} situs
+            {rows.length === 0
+              ? `0 dari ${total} situs`
+              : `${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + rows.length} dari ${total} situs`}
           </div>
         </div>
         <div className="flex items-center gap-2">
