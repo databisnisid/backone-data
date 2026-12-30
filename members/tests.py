@@ -1861,3 +1861,132 @@ class FlipBaaNewLinkTest(TestCase):
         self.assertEqual((row["action"], row["field"], row["old_value"], row["new_value"], row["user"]),
                          ("auto", "baa_status_category", "New Link", "Active Link", None))
         self.assertEqual(row["site"], "N")
+
+
+class DashboardPeriodAndBaaBreakdownTest(TestCase):
+    """T99: `?period=` over online_at + `baa_breakdown`. Cites C88,C89,V96,V97."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        from .models import BaaStatus
+
+        self.api = APIClient()
+        self.org = Organizations.objects.create(name="OrgPeriod")
+        self.today = timezone.localdate()
+        y, m = self.today.year, self.today.month
+        from datetime import date
+
+        # Boundaries: first day this month, last day this month, first day next month.
+        self.month_start = date(y, m, 1)
+        nxt_m = date(y + (m == 12), m % 12 + 1, 1)
+        self.month_end = nxt_m - timedelta(days=1)
+        self.next_month_start = nxt_m
+        self.active, _ = BaaStatus.objects.get_or_create(name="Active Link")
+        self.upgrade, _ = BaaStatus.objects.get_or_create(name="Upgrade Link")
+        from networks.models import Networks
+
+        self.net = Networks.objects.create(name="NetP", network_id="NPP")
+        self.org.networks.add(self.net)
+        # Org has sites spanning the windows + one NULL online_at.
+        self.in_month = Members.objects.create(
+            name="InMonth", member_id="P1", network=self.net,
+            online_at=self.month_start, baa_status_category=self.active,
+        )
+        self.in_month_last = Members.objects.create(
+            name="InMonthLast", member_id="P2", network=self.net,
+            online_at=self.month_end, baa_status_category=self.upgrade,
+        )
+        self.next_month = Members.objects.create(
+            name="NextMonth", member_id="P3", network=self.net,
+            online_at=self.next_month_start, baa_status_category=self.active,
+        )
+        self.null_time = Members.objects.create(
+            name="NullTime", member_id="P4", network=self.net,
+            online_at=None, baa_status_category=None,
+        )
+        self.user = User.objects.create_user(
+            username="perioduser", password="pass1234", organization=self.org
+        )
+        self.api.force_authenticate(self.user)
+
+    def _stats(self, **params):
+        r = self.api.get("/api/members/sites/stats/", params)
+        self.assertEqual(r.status_code, 200)
+        return r.json()
+
+    def test_this_month_includes_first_and_last_day_excludes_next_first(self):
+        # V96: half-open [start, next-start).
+        stats = self._stats(period="this_month")
+        self.assertEqual(stats["total_sites"], 2)
+        stats = self._stats(period="this_month", status="all")
+        self.assertEqual(stats["total_sites"], 2)
+
+    def test_last_month_window_excludes_this_month(self):
+        # A site starting on the 1st of this month is outside last month.
+        stats = self._stats(period="last_month")
+        self.assertEqual(stats["total_sites"], 0)
+
+    def test_this_year_includes_all_non_null_in_year(self):
+        from datetime import date
+
+        expected = 2 + (1 if self.next_month_start.year == self.today.year else 0)
+        stats = self._stats(period="this_year")
+        self.assertEqual(stats["total_sites"], expected)
+
+    def test_last_year_window(self):
+        from datetime import date
+
+        old = Members.objects.create(
+            name="Old", member_id="P5", network=self.net,
+            online_at=date(self.today.year - 1, 6, 15),
+        )
+        stats = self._stats(period="last_year")
+        self.assertEqual(stats["total_sites"], 1)
+        stats = self._stats()
+        self.assertEqual(stats["total_sites"], 5)
+
+    def test_null_online_at_never_matches_any_window(self):
+        # V97: NULL online_at contributes only when period is absent.
+        for p in ("this_month", "last_month", "this_year", "last_year"):
+            stats = self._stats(period=p)
+            self.assertLessEqual(stats["total_sites"], 3)  # P4 never counted
+        self.assertEqual(self._stats(period="this_month")["total_sites"], 2)
+        self.assertEqual(self._stats()["total_sites"], 4)
+
+    def test_unknown_or_empty_period_is_all_time(self):
+        # V97: unknown/empty period behaves exactly like absent.
+        base = self._stats()
+        for p in ("", "bogus", "all_time"):
+            stats = self._stats(period=p)
+            self.assertEqual(stats["total_sites"], base["total_sites"])
+            self.assertEqual(stats["online_sites"], base["online_sites"])
+
+    def test_baa_breakdown_sums_to_total_and_null_row_last(self):
+        # C89/V96: rows partition total_sites; NULL row sorts last.
+        stats = self._stats()
+        rows = stats["baa_breakdown"]
+        self.assertEqual(sum(r["count"] for r in rows), stats["total_sites"])
+        self.assertIsNone(rows[-1]["status"])
+        self.assertEqual(rows[-1]["count"], 1)
+        named = [r["status"] for r in rows[:-1]]
+        self.assertEqual(set(named), {"Active Link", "Upgrade Link"})
+
+    def test_baa_breakdown_narrows_with_period(self):
+        stats = self._stats(period="this_month")
+        rows = stats["baa_breakdown"]
+        self.assertEqual(sum(r["count"] for r in rows), stats["total_sites"])
+        self.assertEqual({r["status"] for r in rows}, {"Active Link", "Upgrade Link"})
+
+    def test_group_aggregates_unchanged_by_period(self):
+        # C88/V96: picker list stays org-wide.
+        base = self._stats()["group_aggregates"]
+        stats = self._stats(period="this_month")
+        self.assertEqual(stats["group_aggregates"], base)
+
+    def test_top_networks_narrow_with_period(self):
+        # V63/V96: top_networks follows qs.
+        stats = self._stats(period="this_month")
+        rows = {r["name"]: r["sites"] for r in stats["top_networks"]}
+        # this_month holds both in-month sites; both sit on the same network.
+        self.assertEqual(rows.get("NetP"), 2)

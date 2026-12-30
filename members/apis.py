@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef, Q
 from django.utils import timezone
@@ -121,6 +122,34 @@ def apply_status_filter(qs, status):
         return active_members_queryset(qs)
     return qs  # "all" or unknown → full role set
 
+
+def period_bounds(period):
+    """WIB calendar windows for dashboard `?period=` — C88, V96, V97.
+
+    Half-open [start, next_start): a site starting on the window's last day
+    counts inside it, one on the next day does not. Returns None for absent or
+    unknown values so they behave exactly like all time (V97).
+    """
+    today = timezone.localdate()
+    y, m = today.year, today.month
+    if period == "this_month":
+        return date(y, m, 1), date(y + (m == 12), m % 12 + 1, 1)
+    if period == "last_month":
+        return date(y - (m == 1), (m - 2) % 12 + 1, 1), date(y, m, 1)
+    if period == "this_year":
+        return date(y, 1, 1), date(y + 1, 1, 1)
+    if period == "last_year":
+        return date(y - 1, 1, 1), date(y, 1, 1)
+    return None
+
+
+def apply_period_filter(qs, period):
+    """?period= on dashboard stats only — C88, V96, V97. NULL online_at never matches."""
+    bounds = period_bounds(period)
+    if bounds is None:
+        return qs
+    start, nxt = bounds
+    return qs.filter(online_at__gte=start, online_at__lt=nxt)
 
 NO_LINK = "Tanpa Link"  # C41 sentinel: sites with zero MemberLink rows
 
@@ -344,6 +373,26 @@ def sdwan_breakdown(qs):
         .annotate(n=Count("id", distinct=True))
         .order_by("-n", "sdwan_package__name")
     ]
+
+
+def baa_breakdown(qs):
+    """Distinct-site counts per BAA status over `qs`, NULL row last (C89/V96).
+
+    baa_status_category is a forward FK, single-valued per site, so a plain
+    grouping plus the NULL count partitions `total_sites` exactly. Rows sort
+    descending by count, with the `Tanpa status` row (`status: None`) last.
+    """
+    rows = [
+        {"status": row["baa_status_category__name"], "count": row["n"]}
+        for row in qs.exclude(baa_status_category__isnull=True)
+        .values("baa_status_category__name")
+        .annotate(n=Count("id"))
+        .order_by("-n", "baa_status_category__name")
+    ]
+    nulls = qs.filter(baa_status_category__isnull=True).count()
+    if nulls:
+        rows.append({"status": None, "count": nulls})
+    return rows
 
 
 def apply_sdwan_filter(qs, package):
@@ -727,6 +776,8 @@ class SitesViewSet(viewsets.ModelViewSet):
         qs = apply_group_filter(
             member_queryset_for(request.user), request.query_params.getlist("group")
         )
+        # C88/V96: period narrows the same qs every panel reads, before counts.
+        qs = apply_period_filter(qs, request.query_params.get("period"))
         now = timezone.now()
         total = qs.count()
         online = active_members_queryset(qs).count()
@@ -764,6 +815,7 @@ class SitesViewSet(viewsets.ModelViewSet):
                 "group_aggregates": groups,
                 "provider_breakdown": provider_breakdown(qs),
                 "sdwan_breakdown": sdwan_breakdown(qs),
+                "baa_breakdown": baa_breakdown(qs),
             }
         )
 
