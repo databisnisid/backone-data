@@ -20,6 +20,8 @@ export type Stats = {
   // C58/V61: distinct-site counts per SDWAN package over the ACTIVE scope, so
   // the slices partition `online_sites` exactly.
   sdwan_breakdown: Array<{ package: string; count: number }>;
+  // C89/V96: rows per BAA status plus the NULL row (`status: null`) last.
+  baa_breakdown: Array<{ status: string | null; count: number }>;
   // C65/V69: one row per group the VIEWER's org owns, never narrowed by the
   // selection — this array feeds the picker itself (T69).
   group_aggregates?: Array<{
@@ -37,6 +39,33 @@ export function useSelectedGroups(): string[] {
   const params = useSearchParams();
   const key = params.getAll("group").join("\u0000");
   return React.useMemo(() => (key ? key.split("\u0000") : []), [key]);
+}
+
+// C88: one period choice in the URL, same single-source rule as `?group=`.
+export type Period = "" | "this_month" | "last_month" | "this_year" | "last_year";
+
+const PERIODS: readonly Period[] = ["", "this_month", "last_month", "this_year", "last_year"];
+
+export function useSelectedPeriod(): Period {
+  const params = useSearchParams();
+  const raw = params.get("period") ?? "";
+  return (PERIODS as readonly string[]).includes(raw) ? (raw as Period) : "";
+}
+
+export function usePeriodCommit() {
+  const router = useRouter();
+  const params = useSearchParams();
+
+  return React.useCallback(
+    (next: Period) => {
+      const sp = new URLSearchParams(params.toString());
+      if (next) sp.set("period", next);
+      else sp.delete("period");
+      // V98: replace, not push — toggling is not a navigation step.
+      router.replace(sp.size ? `?${sp.toString()}` : "?", { scroll: false });
+    },
+    [router, params],
+  );
 }
 
 export function useGroupCommit() {
@@ -59,9 +88,10 @@ export function useGroupCommit() {
 // request, and a selection change can never be served the previous payload.
 const inflight = new Map<string, Promise<Stats>>();
 
-function fetchStats(groups: string[]): Promise<Stats> {
+function fetchStats(groups: string[], period: Period): Promise<Stats> {
   const q = new URLSearchParams();
   for (const g of groups) q.append("group", g);
+  if (period) q.set("period", period);
   const url = `/api/backend/members/sites/stats${q.size ? `?${q.toString()}` : ""}`;
   let pending = inflight.get(url);
   if (!pending) {
@@ -80,13 +110,17 @@ function fetchStats(groups: string[]): Promise<Stats> {
 
 export function useStats(): Stats | null {
   const groups = useSelectedGroups();
-  const key = groups.join("\u0000");
+  const period = useSelectedPeriod();
+  // V98: period is part of the request identity, so toggling it can never
+  // serve the previous payload from the effect or the inflight map.
+  const key = `${groups.join("\u0000")}\u0001${period}`;
   const [stats, setStats] = React.useState<Stats | null>(null);
 
   React.useEffect(() => {
     let live = true;
     setStats(null);
-    void fetchStats(key ? key.split("\u0000") : [])
+    const [gkey, p] = key.split("\u0001");
+    void fetchStats(gkey ? gkey.split("\u0000") : [], p as Period)
       .then((s) => {
         if (live) setStats(s);
       })

@@ -12,7 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
-import { type Stats, useStats } from "./stats";
+import { type Stats, useSelectedPeriod, useStats } from "./stats";
 
 export function MetricCards() {
   const stats = useStats();
@@ -93,6 +93,9 @@ export function TopNetworks() {
   const stats = useStats();
   const [open, setOpen] = useState(false);
   const router = useRouter();
+  // C90: `/sites` takes no period, so a period-narrowed row must not link.
+  const period = useSelectedPeriod();
+  const canDrill = period === "";
 
   const nets = stats?.top_networks ?? [];
   const hidden = nets.slice(TOP_NETWORKS_VISIBLE);
@@ -104,15 +107,12 @@ export function TopNetworks() {
     const exact = stats?.total_sites ? (n.sites / stats.total_sites) * 100 : 0;
     const rounded = Math.round(exact);
     const label = rounded === 0 && exact > 0 ? "<1" : String(rounded);
-    return (
-      <button
-        key={n.id}
-        type="button"
-        onClick={() => router.push(`/sites?network=${n.id}`)}
-        className="block w-full space-y-1 text-left"
-      >
+    const body = (
+      <>
         <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="truncate font-medium hover:underline">{n.name}</span>
+          <span className={`truncate font-medium ${canDrill ? "hover:underline" : ""}`}>
+            {n.name}
+          </span>
           <span className="text-muted-foreground shrink-0 tabular-nums">
             {n.sites.toLocaleString("id-ID")} ({label}%)
           </span>
@@ -123,6 +123,23 @@ export function TopNetworks() {
             style={{ width: `${label === "<1" ? 1 : rounded}%` }}
           />
         </div>
+      </>
+    );
+    if (!canDrill) {
+      return (
+        <div key={n.id} className="block w-full space-y-1 text-left">
+          {body}
+        </div>
+      );
+    }
+    return (
+      <button
+        key={n.id}
+        type="button"
+        onClick={() => router.push(`/sites?network=${n.id}`)}
+        className="block w-full space-y-1 text-left"
+      >
+        {body}
       </button>
     );
   };
@@ -233,6 +250,9 @@ export function ProviderBreakdown() {
 export function SdwanBreakdown() {
   const router = useRouter();
   const stats = useStats();
+  // C90: pie/legend drill suppressed under a non-all-time period.
+  const period = useSelectedPeriod();
+  const canDrill = period === "";
 
   const rows = stats?.sdwan_breakdown ?? [];
   // V61: every site carries exactly one package (single-valued FK, NULLs
@@ -290,6 +310,7 @@ export function SdwanBreakdown() {
                   nameKey="package"
                   minAngle={4}
                   onClick={(_, index) => {
+                    if (!canDrill) return;
                     const name = data[index]?.package;
                     if (name) {
                       router.push(
@@ -299,23 +320,19 @@ export function SdwanBreakdown() {
                   }}
                 >
                   {data.map((d) => (
-                    <Cell key={d.package} fill={d.fill} className="cursor-pointer" />
+                    <Cell
+                      key={d.package}
+                      fill={d.fill}
+                      className={canDrill ? "cursor-pointer" : undefined}
+                    />
                   ))}
                 </Pie>
               </PieChart>
             </ChartContainer>
             <ul className="mt-2 space-y-1">
-              {data.map((d) => (
-                <li key={d.package}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      router.push(
-                        `/sites?sdwan=${encodeURIComponent(d.package)}&status=active`,
-                      )
-                    }
-                    className="flex w-full items-center justify-between gap-2 text-left text-sm hover:underline"
-                  >
+              {data.map((d) => {
+                const legend = (
+                  <>
                     <span className="flex min-w-0 items-center gap-2">
                       <span
                         aria-hidden
@@ -331,15 +348,85 @@ export function SdwanBreakdown() {
                       })}
                       %)
                     </span>
-                  </button>
+                  </>
+                );
+                return (
+                <li key={d.package}>
+                  {canDrill ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        router.push(
+                          `/sites?sdwan=${encodeURIComponent(d.package)}&status=active`,
+                        )
+                      }
+                      className="flex w-full items-center justify-between gap-2 text-left text-sm hover:underline"
+                    >
+                      {legend}
+                    </button>
+                  ) : (
+                    <div className="flex w-full items-center justify-between gap-2 text-left text-sm">
+                      {legend}
+                    </div>
+                  )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </>
         )}
         {stats && rows.length > 0 && (
           <Badge variant="secondary" className="mt-2">
             {total.toLocaleString("id-ID")} titik berpaket
+          </Badge>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// C89: Status BAA card — rows per status + `Tanpa status`, read-only bars.
+export function BaaBreakdown() {
+  const stats = useStats();
+
+  const rows = stats?.baa_breakdown ?? [];
+  const total = stats?.total_sites ?? 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Status BAA</CardTitle>
+        <CardDescription>Situs per status BAA</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!stats && <p className="text-muted-foreground text-sm">Loading…</p>}
+        {stats && rows.length === 0 && (
+          <p className="text-muted-foreground text-sm">Tidak ada data BAA.</p>
+        )}
+        {rows.map((r) => {
+          const label = r.status ?? "Tanpa status";
+          const pct = share(r.count, total);
+          const rounded = Math.round(pct);
+          return (
+            <div key={label} className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="truncate font-medium">{label}</span>
+                <span className="text-muted-foreground shrink-0 tabular-nums">
+                  {r.count.toLocaleString("id-ID")} ({rounded}%)
+                </span>
+              </div>
+              <div className="bg-muted h-2 w-full overflow-hidden rounded-full">
+                <div
+                  className="bg-primary h-full rounded-full"
+                  style={{ width: `${r.count > 0 ? Math.max(pct, 1) : 0}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+        {stats && rows.length > 0 && (
+          <Badge variant="secondary" className="mt-2">
+            {total.toLocaleString("id-ID")} situs
           </Badge>
         )}
       </CardContent>
