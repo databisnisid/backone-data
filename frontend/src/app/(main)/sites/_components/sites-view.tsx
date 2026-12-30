@@ -111,7 +111,7 @@ function Cols({ me, cols, row, onEdit }: { me: Me; cols: ColVisibility; row: Sit
           <div className="text-xs">Start: {row.online_at ?? "-"}</div>
           <div className="text-xs">Stop: {row.offline_at ?? "-"}</div>
           <div className={row.is_online ? "text-emerald-600" : "text-destructive"}>
-            {row.is_online ? "Aktif" : "Dismantled"}
+            {row.is_online ? "Active" : "Dismantled"}
           </div>
         </TableCell>
       )}

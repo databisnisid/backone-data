@@ -44,7 +44,7 @@ export function MetricCards() {
     },
     {
       icon: Wifi,
-      label: "Aktif",
+      label: "Active",
       value: stats.online_sites.toLocaleString("id-ID"),
       hint: "Situs aktif",
     },

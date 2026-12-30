@@ -29,7 +29,7 @@ export function StatusOverview() {
       <CardContent className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-sm">Aktif</span>
+            <span className="text-muted-foreground text-sm">Active</span>
             <span className="font-medium text-2xl tabular-nums text-emerald-600 dark:text-emerald-400">
               {stats.online_sites.toLocaleString("id-ID")}
             </span>

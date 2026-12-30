@@ -46,7 +46,7 @@ function QuotaTable({ rows }: { rows: SiteRow[] }) {
             </TableCell>
             <TableCell>{r.network_name ?? r.network_group ?? "-"}</TableCell>
             <TableCell>
-              <Badge variant={r.is_online ? "default" : "secondary"}>{r.is_online ? "Aktif" : "Dismantled"}</Badge>
+              <Badge variant={r.is_online ? "default" : "secondary"}>{r.is_online ? "Active" : "Dismantled"}</Badge>
             </TableCell>
           </TableRow>
         ))}
