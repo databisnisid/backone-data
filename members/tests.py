@@ -1709,3 +1709,61 @@ class LinkActivatedAtTest(TestCase):
         deleted = SiteChangeLog.objects.filter(field="activated_at", action="delete").first()
         self.assertIsNotNone(deleted)
         self.assertEqual(deleted.old_value, "2025-01-02")
+
+
+class ProviderLookupAmNameTest(TestCase):
+    """C84/V87/V88/V90: am_name on LinkProvider. Cites T93."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        self.client = APIClient()
+        self.boss = User.objects.create_superuser(username="boss", password="pass1234")
+        self.client.force_authenticate(user=self.boss)
+
+    def test_provider_lookup_accepts_am_name(self):
+        from .models import LinkProvider
+
+        r = self.client.post(
+            "/api/members/lookups/provider/",
+            {"name": "ICON-AM-BUDI", "am_name": "AM Budi"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()["am_name"], "AM Budi")
+        r = self.client.patch(
+            f"/api/members/lookups/provider/{r.json()['id']}/",
+            {"am_name": "AM Sari"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(LinkProvider.objects.get(name="ICON-AM-BUDI").am_name, "AM Sari")
+        # Blank am_name accepted, stored empty string.
+        r = self.client.post("/api/members/lookups/provider/", {"name": "AMTEST-NULL", "am_name": ""}, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()["am_name"], "")
+
+    def test_other_lookups_payload_is_id_name_only(self):
+        r = self.client.post("/api/members/lookups/role/", {"name": "AMROLE"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(set(r.json()), {"id", "name"})
+        r = self.client.get("/api/members/lookups/role/")
+        self.assertTrue(all(set(row) == {"id", "name"} for row in r.json()["results"]))
+
+    def test_options_provider_am_map(self):
+        from .models import LinkProvider
+
+        LinkProvider.objects.update_or_create(name="ICON", defaults={"am_name": "AM Budi"})
+        LinkProvider.objects.update_or_create(name="TELKOM", defaults={"am_name": None})
+        r = self.client.get("/api/members/options/")
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(body["provider"], sorted(body["provider"]))
+        self.assertIn("ICON", body["provider"])
+        self.assertIn("TELKOM", body["provider"])
+        self.assertEqual(body["provider_am"], {"ICON": "AM Budi", "TELKOM": ""})
+
+    def test_provider_str_stays_bare_name(self):
+        from .models import LinkProvider
+
+        p, _ = LinkProvider.objects.update_or_create(name="ICON", defaults={"am_name": "AM Budi"})
+        self.assertEqual(str(p), "ICON")

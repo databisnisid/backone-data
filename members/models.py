@@ -81,6 +81,7 @@ class LinkProvider(models.Model):
     """
 
     name = models.CharField(_("Name"), max_length=50, unique=True)
+    am_name = models.CharField(_("Nama AM"), max_length=100, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

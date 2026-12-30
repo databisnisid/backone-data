@@ -84,7 +84,16 @@ class RoleLookupViewSet(_LookupViewSetBase):
 
 class ProviderLookupViewSet(_LookupViewSetBase):
     queryset = LinkProvider.objects.all()
-    serializer_class = _make_lookup_serializer(LinkProvider)
+
+    def get_serializer_class(self):
+        # C84/V88: only the provider lookup carries am_name; the shared
+        # `_make_lookup_serializer` stays {id,name} for sdwan/baa/role.
+        class ProviderLookupSerializer(serializers.ModelSerializer):
+            class Meta:
+                model = LinkProvider
+                fields = ("id", "name", "am_name")
+
+        return ProviderLookupSerializer
 
 
 def member_queryset_for(user):
@@ -776,6 +785,11 @@ class SitesViewSet(viewsets.ModelViewSet):
                 "provider": list(
                     LinkProvider.objects.order_by("name").values_list("name", flat=True)
                 ),
+                # C84/V87: display-only label map beside the provider name list.
+                "provider_am": {
+                    p.name: p.am_name or ""
+                    for p in LinkProvider.objects.only("name", "am_name")
+                },
             }
         )
 
