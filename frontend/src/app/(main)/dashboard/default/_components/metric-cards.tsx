@@ -240,7 +240,7 @@ export function SdwanBreakdown() {
   const total = rows.reduce((sum, r) => sum + r.count, 0);
   const data = rows.map((r, i) => ({
     ...r,
-    fill: `var(--chart-${(i % 5) + 1})`,
+    fill: `var(--pie-${(i % 10) + 1})`,
   }));
 
   return (
