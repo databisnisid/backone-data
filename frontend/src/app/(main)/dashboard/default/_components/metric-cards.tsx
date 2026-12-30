@@ -44,15 +44,15 @@ export function MetricCards() {
     },
     {
       icon: Wifi,
-      label: "Online",
+      label: "Aktif",
       value: stats.online_sites.toLocaleString("id-ID"),
-      hint: "Situs aktif saat ini",
+      hint: "Situs aktif",
     },
     {
       icon: WifiOff,
-      label: "Offline",
+      label: "Dismantled",
       value: stats.offline_sites.toLocaleString("id-ID"),
-      hint: "Situs tidak aktif",
+      hint: "Situs sudah dismantle",
     },
     {
       icon: HardDrive,

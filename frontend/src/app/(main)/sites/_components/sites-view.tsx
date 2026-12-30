@@ -96,8 +96,6 @@ function Cols({ me, cols, row, onEdit }: { me: Me; cols: ColVisibility; row: Sit
         <TableCell>
           <div className="font-medium">{row.name ?? row.member_id}</div>
           <div className="text-muted-foreground text-xs">{row.address ?? "-"}</div>
-          {/* C57/V60: dismantled rows are marked by TEXT, not colour alone. */}
-          {!row.is_online && <Badge variant="destructive">Dismantled</Badge>}
         </TableCell>
       )}
       {cols.layanan && (
@@ -113,7 +111,7 @@ function Cols({ me, cols, row, onEdit }: { me: Me; cols: ColVisibility; row: Sit
           <div className="text-xs">Start: {row.online_at ?? "-"}</div>
           <div className="text-xs">Stop: {row.offline_at ?? "-"}</div>
           <div className={row.is_online ? "text-emerald-600" : "text-destructive"}>
-            {row.is_online ? "Online" : "Offline"}
+            {row.is_online ? "Aktif" : "Dismantled"}
           </div>
         </TableCell>
       )}

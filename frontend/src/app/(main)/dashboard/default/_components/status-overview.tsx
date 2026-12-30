@@ -29,13 +29,13 @@ export function StatusOverview() {
       <CardContent className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-sm">Online</span>
+            <span className="text-muted-foreground text-sm">Aktif</span>
             <span className="font-medium text-2xl tabular-nums text-emerald-600 dark:text-emerald-400">
               {stats.online_sites.toLocaleString("id-ID")}
             </span>
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-sm">Offline</span>
+            <span className="text-muted-foreground text-sm">Dismantled</span>
             <span className="font-medium text-2xl tabular-nums text-red-600 dark:text-red-400">
               {stats.offline_sites.toLocaleString("id-ID")}
             </span>
@@ -77,7 +77,7 @@ export function StatusOverview() {
                 </div>
                 {g.dismantle_sites > 0 && (
                   <Badge variant="destructive" className="shrink-0 tabular-nums">
-                    {g.dismantle_sites} dismantle
+                    {g.dismantle_sites} dismantled
                   </Badge>
                 )}
               </div>
@@ -89,7 +89,7 @@ export function StatusOverview() {
 
         <p className="text-muted-foreground text-sm">
           {stats.online_sites.toLocaleString("id-ID")} dari{" "}
-          {stats.total_sites.toLocaleString("id-ID")} situs aktif, {stats.manual_sites.toLocaleString("id-ID")}{" "}
+          {stats.total_sites.toLocaleString("id-ID")} situs, {stats.manual_sites.toLocaleString("id-ID")}{" "}
           situs diinput manual.
         </p>
       </CardContent>
