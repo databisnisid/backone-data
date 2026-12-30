@@ -8,7 +8,7 @@ Round 2 follow-up: an XLSX round-trip no longer drops `Project Number` (the impo
 
 Each installed link (`MemberLink`) carries its own activation date: `activated_at` is set when the link is added (default today, Asia/Jakarta), backfilled for pre-existing links from the parent site's `Members.online_at`, and rendered as `Active: YYYY-MM-DD` in the one shared `linkDetail()` string — so it appears in the `/sites` grid and in the edit form's `LINK TERPASANG` block. External / External Network users never see the Provider (or SID): their link line is `CID: <capacity> | Active: <date>`, while the header keeps `LINK <role> - <service>`. A `LinkProvider` may carry an Account Manager name (`am_name`), surfaced as `ICON (AM Budi)` in Settings lookups, the `TAMBAH LINK` provider select and the `/sites` provider filter — never in the grid link line or dashboard breakdown, whose provider keys stay the bare `name`.
 The BAA status `New Link` is not terminal: on the 1st of every month at 00:05 Asia/Jakarta every site still carrying `New Link` flips automatically to a new seeded lookup row `Active Link` (management command `flip_baa_new_link` on the crond service), logged as `action="auto"` in `SiteChangeLog`.
- The dashboard carries a period filter (`?period=`: this month, last month, this year, last year, over `Members.online_at` in Asia/Jakarta) that narrows every panel, and a Status BAA card (rows per BAA status plus an unset row) visible to internal roles only.
+The dashboard carries a period filter (`?period=`: this month, last month, this year, last year, over `Members.online_at` in Asia/Jakarta) that narrows every panel, and a Status BAA card (rows per BAA status plus an unset row) visible to internal roles only.
 ## §C — Constraints
 
 | ID | Constraint |
