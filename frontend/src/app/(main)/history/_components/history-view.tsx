@@ -60,6 +60,7 @@ export function HistoryView() {
               <SelectItem value="update">update</SelectItem>
               <SelectItem value="delete">delete</SelectItem>
               <SelectItem value="import">import</SelectItem>
+              <SelectItem value="auto">auto</SelectItem>
             </SelectContent>
           </Select>
           <Input type="date" value={from} onChange={(e) => { setPage(1); setFrom(e.target.value); }} className="w-40" />
