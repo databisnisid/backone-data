@@ -27,7 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-import { fetchGroups, fetchMe, fetchProviders, fetchSites, patchSite } from "./api";
+import { fetchGroups, fetchMe, fetchMemberOptions, fetchProviders, fetchSites, patchSite } from "./api";
 import { CreateSiteDialog } from "./create-site-dialog";
 import { ImportDialog } from "./import-dialog";
 import {
@@ -192,6 +192,8 @@ export function SitesView() {
   const [groupsSeed] = React.useState(() => searchParams.getAll("group"));
   const [groupOptions, setGroupOptions] = React.useState<string[]>([]);
   const [providerOptions, setProviderOptions] = React.useState<string[]>([]);
+  // C84/V87: display-only AM map for filter labels; value stays bare name.
+  const [providerAm, setProviderAm] = React.useState<Record<string, string>>({});
   const [editingId, setEditingId] = React.useState<number | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -215,6 +217,9 @@ export function SitesView() {
     fetchProviders()
       .then((p) => setProviderOptions(p))
       .catch((e) => toast.error((e as Error).message));
+    fetchMemberOptions()
+      .then((o) => setProviderAm(o.provider_am ?? {}))
+      .catch(() => setProviderAm({}));
   }, []);
 
   React.useEffect(() => {
@@ -441,7 +446,7 @@ export function SitesView() {
                   setPage(1);
                 }}
               >
-                {p}
+                {providerAm[p] ? `${p} (${providerAm[p]})` : p}
               </DropdownMenuCheckboxItem>
             ))}
             {providers.length > 0 && (

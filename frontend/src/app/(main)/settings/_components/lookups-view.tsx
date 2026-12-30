@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-type Lookup = { id: number; name: string };
+type Lookup = { id: number; name: string; am_name?: string | null };
 
 const KINDS = [
   { kind: "sdwan", label: "SDWAN Package" },
@@ -34,22 +34,22 @@ async function listLookups(kind: Kind): Promise<Lookup[]> {
   return body.results ?? [];
 }
 
-async function createLookup(kind: Kind, name: string): Promise<Lookup> {
+async function createLookup(kind: Kind, name: string, amName?: string): Promise<Lookup> {
   const res = await fetch(`/api/backend/members/lookups/${kind}/`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(kind === "provider" ? { name, am_name: amName ?? "" } : { name }),
   });
   const body = (await res.json().catch(() => ({}))) as { detail?: string };
   if (!res.ok) throw new Error(body.detail ?? `Create failed (${res.status})`);
   return body as Lookup;
 }
 
-async function renameLookup(kind: Kind, id: number, name: string): Promise<Lookup> {
+async function renameLookup(kind: Kind, id: number, name: string, amName?: string): Promise<Lookup> {
   const res = await fetch(`/api/backend/members/lookups/${kind}/${id}/`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(kind === "provider" ? { name, am_name: amName ?? "" } : { name }),
   });
   const body = (await res.json().catch(() => ({}))) as { detail?: string };
   if (!res.ok) throw new Error(body.detail ?? `Rename failed (${res.status})`);
@@ -59,9 +59,12 @@ async function renameLookup(kind: Kind, id: number, name: string): Promise<Looku
 function LookupSection({ kind, label }: { kind: Kind; label: string }) {
   const [items, setItems] = React.useState<Lookup[]>([]);
   const [newName, setNewName] = React.useState("");
+  const [newAm, setNewAm] = React.useState("");
   const [editing, setEditing] = React.useState<number | null>(null);
   const [editName, setEditName] = React.useState("");
+  const [editAm, setEditAm] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const isProvider = kind === "provider";
 
   const load = React.useCallback(() => {
     listLookups(kind)
@@ -77,8 +80,9 @@ function LookupSection({ kind, label }: { kind: Kind; label: string }) {
     if (!newName.trim()) return;
     setBusy(true);
     try {
-      await createLookup(kind, newName.trim());
+      await createLookup(kind, newName.trim(), newAm.trim());
       setNewName("");
+      setNewAm("");
       load();
     } catch (e) {
       toast.error((e as Error).message);
@@ -91,7 +95,7 @@ function LookupSection({ kind, label }: { kind: Kind; label: string }) {
     if (!editName.trim()) return;
     setBusy(true);
     try {
-      await renameLookup(kind, id, editName.trim());
+      await renameLookup(kind, id, editName.trim(), editAm.trim());
       setEditing(null);
       load();
     } catch (e) {
@@ -116,6 +120,16 @@ function LookupSection({ kind, label }: { kind: Kind; label: string }) {
               if (e.key === "Enter") void add();
             }}
           />
+          {isProvider && (
+            <Input
+              placeholder="Nama AM (opsional)"
+              value={newAm}
+              onChange={(e) => setNewAm(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void add();
+              }}
+            />
+          )}
           <Button onClick={() => void add()} disabled={busy || !newName.trim()}>
             Add
           </Button>
@@ -131,7 +145,7 @@ function LookupSection({ kind, label }: { kind: Kind; label: string }) {
             {items.map((item) =>
               editing === item.id ? (
                 <TableRow key={item.id}>
-                  <TableCell>
+                  <TableCell className="space-y-2">
                     <Input
                       value={editName}
                       onChange={(e) => setEditName(e.target.value)}
@@ -140,6 +154,17 @@ function LookupSection({ kind, label }: { kind: Kind; label: string }) {
                         if (e.key === "Escape") setEditing(null);
                       }}
                     />
+                    {isProvider && (
+                      <Input
+                        placeholder="Nama AM (opsional)"
+                        value={editAm}
+                        onChange={(e) => setEditAm(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void save(item.id);
+                          if (e.key === "Escape") setEditing(null);
+                        }}
+                      />
+                    )}
                   </TableCell>
                   <TableCell>
                     <Button size="sm" onClick={() => void save(item.id)} disabled={busy}>
@@ -149,7 +174,10 @@ function LookupSection({ kind, label }: { kind: Kind; label: string }) {
                 </TableRow>
               ) : (
                 <TableRow key={item.id}>
-                  <TableCell>{item.name}</TableCell>
+                  <TableCell>
+                    {item.name}
+                    {isProvider && item.am_name ? ` (${item.am_name})` : ""}
+                  </TableCell>
                   <TableCell>
                     <Button
                       size="sm"
@@ -157,6 +185,7 @@ function LookupSection({ kind, label }: { kind: Kind; label: string }) {
                       onClick={() => {
                         setEditing(item.id);
                         setEditName(item.name);
+                        setEditAm(item.am_name ?? "");
                       }}
                     >
                       Rename

@@ -99,6 +99,8 @@ export type MemberOptions = {
   baa_status_category: string[];
   role: string[];
   provider: string[];
+  // C84/V87: display-only AM map, keyed by provider name.
+  provider_am: Record<string, string>;
 };
 
 export async function fetchMemberOptions() {

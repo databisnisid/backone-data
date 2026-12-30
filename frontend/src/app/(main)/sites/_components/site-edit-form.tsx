@@ -86,6 +86,7 @@ const EMPTY_OPTIONS: MemberOptions = {
   baa_status_category: [],
   role: [],
   provider: [],
+  provider_am: {},
 };
 
 function useMemberOptions(): MemberOptions {
@@ -403,7 +404,7 @@ export function SiteEditForm({
                 <SelectContent>
                   {memberOptions.provider.map((p) => (
                     <SelectItem key={p} value={p}>
-                      {p}
+                      {memberOptions.provider_am[p] ? `${p} (${memberOptions.provider_am[p]})` : p}
                     </SelectItem>
                   ))}
                 </SelectContent>
