@@ -7,6 +7,7 @@ export type SiteLink = {
   provider: string | null;
   capacity: string | null;
   sid: string | null;
+  activated_at: string | null;
 };
 
 export type SiteRow = {
@@ -82,7 +83,7 @@ export function isExternalViewOnly(me: Me): boolean {
 // C39/V54: the link detail line (`provider | CID: x | SID: y`) lives in ONE place
 // so both render sites share it (V53). External drops only the SID segment.
 export function linkDetail(l: SiteLink, hideSid = false): string {
-  return [l.provider, l.capacity ? `CID: ${l.capacity}` : null, !hideSid && l.sid ? `SID: ${l.sid}` : null]
+  return [l.provider, l.capacity ? `CID: ${l.capacity}` : null, !hideSid && l.sid ? `SID: ${l.sid}` : null, l.activated_at ? `Active: ${l.activated_at}` : null]
     .filter(Boolean)
     .join(" | ");
 }

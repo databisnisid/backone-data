@@ -165,6 +165,7 @@ export function SiteEditForm({
     provider: "",
     capacity: "",
     sid: "",
+    activated_at: "",
   });
 
   async function onLinkSave(link: Partial<SiteLink>) {
@@ -179,8 +180,10 @@ export function SiteEditForm({
         };
         await patchSiteLink(link.id, payload);
       } else {
-        await createSiteLink(row.id, link);
-        setNewLink({ role: "MAIN", service: null, provider: "", capacity: "", sid: "" });
+        const payload: Partial<SiteLink> = { ...link };
+        if (!payload.activated_at) delete payload.activated_at;
+        await createSiteLink(row.id, payload);
+        setNewLink({ role: "MAIN", service: null, provider: "", capacity: "", sid: "", activated_at: "" });
       }
       const updated = await fetchSite(row.id);
       onRowUpdate(updated);
@@ -409,6 +412,15 @@ export function SiteEditForm({
             <div className="flex flex-col gap-1">
               <FieldLabel htmlFor="link-capacity">CID</FieldLabel>
               <Input id="link-capacity" value={newLink.capacity ?? ""} onChange={(e) => setNewLink((n) => ({ ...n, capacity: e.target.value }))} />
+            </div>
+            <div className="flex flex-col gap-1">
+              <FieldLabel htmlFor="link-activated">Tanggal Aktif</FieldLabel>
+              <Input
+                id="link-activated"
+                type="date"
+                value={newLink.activated_at ?? ""}
+                onChange={(e) => setNewLink((n) => ({ ...n, activated_at: e.target.value }))}
+              />
             </div>
             <div className="flex flex-col gap-1">
               <FieldLabel htmlFor="link-sid">SID</FieldLabel>
