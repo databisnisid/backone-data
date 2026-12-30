@@ -138,7 +138,7 @@ function LookupSection({ kind, label }: { kind: Kind; label: string }) {
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
-              <TableHead className="w-28">Action</TableHead>
+              <TableHead className="w-40">Action</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -171,9 +171,14 @@ function LookupSection({ kind, label }: { kind: Kind; label: string }) {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Button size="sm" onClick={() => void save(item.id)} disabled={busy}>
-                      Save
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={() => void save(item.id)} disabled={busy}>
+                        Save
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
+                        Cancel
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ) : (
