@@ -1610,3 +1610,102 @@ class SiteChangeLogTest(TestCase):
         self.assertEqual(whole.status_code, 200)
         self.assertEqual(whole.json()["count"], 1)
         self.assertEqual(whole.json()["results"][0]["site"], "Synced Site")
+
+
+class LinkActivatedAtTest(TestCase):
+    """C83/V85/V86: each MemberLink owns its activation date. Cites T89."""
+
+    def setUp(self):
+        from django.contrib.auth.models import Group
+        from rest_framework.test import APIClient
+        from .models import LinkProvider, LinkRole, Links
+
+        self.client = APIClient()
+        self.boss = User.objects.create_superuser(username="boss", password="pass1234")
+        net = Networks.objects.create(name="Net", network_id="NET1")
+        self.site = Members.objects.create(
+            name="Site", member_id="S1", network=net, online_at=timezone.localdate() - timedelta(days=30)
+        )
+        self.bare = Members.objects.create(name="Bare", member_id="S2", network=net)
+        LinkRole.objects.get_or_create(name="MAIN")
+        LinkProvider.objects.get_or_create(name="TELKOM")
+        self.service = Links.objects.create(name="SVC")
+        self.link = MemberLink.objects.create(
+            member=self.site, provider=LinkProvider.objects.get(name="TELKOM"), sid="S1L"
+        )
+        self.client.force_authenticate(user=self.boss)
+
+    def test_create_without_date_stores_local_today(self):
+        r = self.client.post(
+            "/api/members/links/",
+            {"member": self.bare.pk, "provider": "TELKOM", "sid": "S9"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()["activated_at"], timezone.localdate().isoformat())
+
+    def test_explicit_null_on_create_stays_null_and_renders_serialized(self):
+        r = self.client.post(
+            "/api/members/links/",
+            {"member": self.bare.pk, "provider": "TELKOM", "sid": "S9", "activated_at": None},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201)
+        self.assertIsNone(r.json()["activated_at"])
+
+    def test_create_with_date_keeps_it(self):
+        r = self.client.post(
+            "/api/members/links/",
+            {"member": self.bare.pk, "provider": "TELKOM", "sid": "S9", "activated_at": "2025-01-02"},
+            format="json",
+        )
+        self.assertEqual(r.json()["activated_at"], "2025-01-02")
+
+    def test_patch_absent_keeps_value_and_null_clears(self):
+        self.link.activated_at = timezone.localdate()
+        self.link.save(update_fields=["activated_at"])
+        r = self.client.patch(
+            f"/api/members/links/{self.link.pk}/", {"sid": "S2L"}, format="json"
+        )
+        self.assertEqual(r.status_code, 200)
+        self.link.refresh_from_db()
+        self.assertEqual(self.link.activated_at, timezone.localdate())
+        r = self.client.patch(
+            f"/api/members/links/{self.link.pk}/", {"activated_at": None}, format="json"
+        )
+        self.assertEqual(r.status_code, 200)
+        self.link.refresh_from_db()
+        self.assertIsNone(self.link.activated_at)
+
+    def test_backfill_copies_site_online_at_and_leaves_no_online_at_null(self):
+        import importlib
+        from django.apps import apps
+
+        mod = importlib.import_module("members.migrations.0017_memberlink_activated_at")
+        mod.backfill_from_site(apps, None)
+        self.link.refresh_from_db()
+        self.assertEqual(self.link.activated_at, self.site.online_at)
+        other = MemberLink.objects.create(
+            member=self.bare, provider=self.link.provider, sid="S3L"
+        )
+        mod.backfill_from_site(apps, None)
+        other.refresh_from_db()
+        self.assertIsNone(other.activated_at)
+
+    def test_create_and_delete_log_activated_at(self):
+        from .models import SiteChangeLog
+
+        r = self.client.post(
+            "/api/members/links/",
+            {"member": self.bare.pk, "provider": "TELKOM", "sid": "S9", "activated_at": "2025-01-02"},
+            format="json",
+        )
+        link_id = r.json()["id"]
+        self.assertEqual(
+            SiteChangeLog.objects.filter(field="activated_at").count(),
+            1,
+        )
+        self.client.delete(f"/api/members/links/{link_id}/")
+        deleted = SiteChangeLog.objects.filter(field="activated_at", action="delete").first()
+        self.assertIsNotNone(deleted)
+        self.assertEqual(deleted.old_value, "2025-01-02")

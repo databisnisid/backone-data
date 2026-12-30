@@ -434,6 +434,7 @@ class MemberLink(models.Model):
     )
     capacity = models.CharField(_("Capacity"), max_length=20, blank=True, null=True)
     sid = models.CharField(_("SID Langganan"), max_length=100, blank=True, null=True)
+    activated_at = models.DateField(_("Tanggal Aktif"), blank=True, null=True)
 
     class Meta:
         db_table = "members_link"

@@ -12,7 +12,7 @@ from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.decorators import action
 from openpyxl import Workbook, load_workbook
 from .models import Members, MemberLink
-from .serializers import MemberSerializer, MemberFileSerializer, MemberLinkSerializer
+from .serializers import MemberSerializer, MemberFileSerializer, MemberLinkSerializer, LINK_LOG_FIELDS
 from .rbac import CORE_EDIT_FIELDS, readable_fields, writable_fields, sees_all_sites
 from .rbac import can_read_history
 from .changelog import log_changes, snapshot
@@ -646,7 +646,7 @@ class SiteChangeLogSerializer(serializers.ModelSerializer):
 
 
 def _link_snapshot(link):
-    return snapshot(link, ("role", "service", "provider", "capacity", "sid"))
+    return snapshot(link, LINK_LOG_FIELDS)
 
 
 class SitesViewSet(viewsets.ModelViewSet):

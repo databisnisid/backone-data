@@ -4,6 +4,9 @@ from .models import Members, MemberLink, Links, SdwanPackage, BaaStatus, LinkRol
 from .rbac import writable_fields, readable_fields, CORE_EDIT_FIELDS
 from .changelog import audit, snapshot
 
+# C83/V86: one tuple owns the link audit fields; `_link_snapshot` in apis.py
+# imports this so create, update and delete log the same set.
+LINK_LOG_FIELDS = ("role", "service", "provider", "capacity", "sid", "activated_at")
 
 class MemberLinkSerializer(serializers.ModelSerializer):
     member = serializers.PrimaryKeyRelatedField(
@@ -27,9 +30,13 @@ class MemberLinkSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"provider": "Bidang ini wajib diisi."})
         return attrs
 
-    _LOG_FIELDS = ("role", "service", "provider", "capacity", "sid")
+    _LOG_FIELDS = LINK_LOG_FIELDS
 
     def create(self, validated_data):
+        # C83/V85: absent -> today; explicit null stays NULL.
+        if "activated_at" not in validated_data:
+            from django.utils import timezone
+            validated_data["activated_at"] = timezone.localdate()
         obj = super().create(validated_data)
         audit(obj, self.context, "create", {f: None for f in self._LOG_FIELDS})
         return obj
@@ -42,7 +49,7 @@ class MemberLinkSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = MemberLink
-        fields = ("id", "member", "role", "service", "provider", "capacity", "sid")
+        fields = ("id", "member", "role", "service", "provider", "capacity", "sid", "activated_at")
 
 
 class MemberSerializer(serializers.ModelSerializer):
