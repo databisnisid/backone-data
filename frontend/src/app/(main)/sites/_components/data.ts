@@ -81,9 +81,9 @@ export function isExternalViewOnly(me: Me): boolean {
 }
 
 // C39/V54: the link detail line (`provider | CID: x | SID: y`) lives in ONE place
-// so both render sites share it (V53). External drops only the SID segment.
+// so both render sites share it (V53). External drops the provider and SID segments.
 export function linkDetail(l: SiteLink, hideSid = false): string {
-  return [l.provider, l.capacity ? `CID: ${l.capacity}` : null, !hideSid && l.sid ? `SID: ${l.sid}` : null, l.activated_at ? `Active: ${l.activated_at}` : null]
+  return [!hideSid && l.provider, l.capacity ? `CID: ${l.capacity}` : null, !hideSid && l.sid ? `SID: ${l.sid}` : null, l.activated_at ? `Active: ${l.activated_at}` : null]
     .filter(Boolean)
     .join(" | ");
 }
