@@ -145,26 +145,30 @@ function LookupSection({ kind, label }: { kind: Kind; label: string }) {
             {items.map((item) =>
               editing === item.id ? (
                 <TableRow key={item.id}>
-                  <TableCell className="space-y-2">
-                    <Input
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void save(item.id);
-                        if (e.key === "Escape") setEditing(null);
-                      }}
-                    />
-                    {isProvider && (
+                  <TableCell>
+                    <div className={isProvider ? "flex gap-2" : undefined}>
                       <Input
-                        placeholder="Nama AM (opsional)"
-                        value={editAm}
-                        onChange={(e) => setEditAm(e.target.value)}
+                        className={isProvider ? "flex-1" : undefined}
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") void save(item.id);
                           if (e.key === "Escape") setEditing(null);
                         }}
                       />
-                    )}
+                      {isProvider && (
+                        <Input
+                          className="flex-1"
+                          placeholder="Nama AM (opsional)"
+                          value={editAm}
+                          onChange={(e) => setEditAm(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void save(item.id);
+                            if (e.key === "Escape") setEditing(null);
+                          }}
+                        />
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell>
                     <Button size="sm" onClick={() => void save(item.id)} disabled={busy}>
