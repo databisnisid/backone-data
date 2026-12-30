@@ -3,3 +3,5 @@
 # response can never delete the other's networks (members ride the cascade).
 0 * * * * python /app/manage.py shell --command "from config.workers import sync_data; sync_data('https://manage.backone.cloud')"
 0 * * * * python /app/manage.py shell --command "from config.workers import sync_data; sync_data('https://manage.vn.backone.cloud')"
+# Monthly BAA auto-flip: New Link -> Active Link, 1st 00:05 WIB (C86).
+5 0 1 * * python /app/manage.py flip_baa_new_link

@@ -1767,3 +1767,97 @@ class ProviderLookupAmNameTest(TestCase):
 
         p, _ = LinkProvider.objects.update_or_create(name="ICON", defaults={"am_name": "AM Budi"})
         self.assertEqual(str(p), "ICON")
+
+
+class FlipBaaNewLinkTest(TestCase):
+    """C86/V92/V93/V94: monthly New Link -> Active Link flip."""
+
+    def setUp(self):
+        from io import StringIO
+
+        from .models import BaaStatus, SiteChangeLog
+
+        self.out = StringIO()
+        self.active, _ = BaaStatus.objects.get_or_create(name="Active Link")
+        self.new_link, _ = BaaStatus.objects.get_or_create(name="New Link")
+        self.upgrade, _ = BaaStatus.objects.get_or_create(name="Upgrade Link")
+        self.downgrade, _ = BaaStatus.objects.get_or_create(name="Downgrade Link")
+        self.relokasi, _ = BaaStatus.objects.get_or_create(name="Relokasi")
+        self.sites = {
+            "new": Members.objects.create(name="N", member_id="N1", baa_status_category=self.new_link),
+            "up": Members.objects.create(name="U", member_id="U1", baa_status_category=self.upgrade),
+            "down": Members.objects.create(name="D", member_id="D1", baa_status_category=self.downgrade),
+            "rel": Members.objects.create(name="R", member_id="R1", baa_status_category=self.relokasi),
+            "null": Members.objects.create(name="X", member_id="X1", baa_status_category=None),
+        }
+        SiteChangeLog.objects.all().delete()
+
+    def _run(self):
+        from django.core.management import call_command
+
+        call_command("flip_baa_new_link", stdout=self.out)
+
+    def test_flips_only_new_link_rows_and_logs_one_auto_row_each(self):
+        from .models import Members, SiteChangeLog
+
+        self._run()
+        for key in ("up", "down", "rel", "null"):
+            self.sites[key].refresh_from_db()
+        self.assertEqual(self.sites["up"].baa_status_category, self.upgrade)
+        self.assertEqual(self.sites["down"].baa_status_category, self.downgrade)
+        self.assertEqual(self.sites["rel"].baa_status_category, self.relokasi)
+        self.assertIsNone(self.sites["null"].baa_status_category)
+        self.sites["new"].refresh_from_db()
+        self.assertEqual(self.sites["new"].baa_status_category, self.active)
+        logs = list(SiteChangeLog.objects.all())
+        self.assertEqual(len(logs), 1)
+        row = logs[0]
+        self.assertEqual(
+            (row.member_id, row.field, row.old_value, row.new_value, row.action, row.user_id),
+            (self.sites["new"].pk, "baa_status_category", "New Link", "Active Link", "auto", None),
+        )
+        self.assertIsNotNone(row.batch_id)
+        # V92: no New Link survives the run.
+        self.assertFalse(Members.objects.filter(baa_status_category__name="New Link").exists())
+
+    def test_second_run_is_idempotent(self):
+        from .models import SiteChangeLog
+
+        self._run()
+        self._run()
+        self.assertEqual(SiteChangeLog.objects.count(), 1)
+
+    def test_all_flipped_rows_share_one_batch_id(self):
+        from .models import SiteChangeLog
+
+        extra = Members.objects.create(name="N2", member_id="N2", baa_status_category=self.new_link)
+        other = Members.objects.create(name="N3", member_id="N3", baa_status_category=self.new_link)
+        self._run()
+        rows = list(SiteChangeLog.objects.all())
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len({r.batch_id for r in rows}), 1)
+        self.assertEqual({r.member_id for r in rows}, {self.sites["new"].pk, extra.pk, other.pk})
+
+    def test_missing_lookup_exits_zero(self):
+        from .models import BaaStatus, Members, SiteChangeLog
+
+        BaaStatus.objects.filter(name="Active Link").delete()
+        self._run()  # must not raise
+        self.assertEqual(SiteChangeLog.objects.count(), 0)
+        self.sites["new"].refresh_from_db()
+        self.assertEqual(self.sites["new"].baa_status_category, self.new_link)
+
+    def test_history_api_serves_auto_rows_for_filter(self):
+        from rest_framework.test import APIClient
+
+        boss = User.objects.create_superuser(username="flipboss", password="pass1234")
+        self._run()
+        client = APIClient()
+        client.force_authenticate(user=boss)
+        r = client.get("/api/members/sites/history/?action=auto")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["count"], 1)
+        row = r.json()["results"][0]
+        self.assertEqual((row["action"], row["field"], row["old_value"], row["new_value"], row["user"]),
+                         ("auto", "baa_status_category", "New Link", "Active Link", None))
+        self.assertEqual(row["site"], "N")
