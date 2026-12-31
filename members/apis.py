@@ -1,5 +1,5 @@
 import uuid
-from datetime import date
+from datetime import date, datetime, time
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef, Q
 from django.utils import timezone
@@ -375,23 +375,62 @@ def sdwan_breakdown(qs):
     ]
 
 
-def baa_breakdown(qs):
+def baa_breakdown(qs, bounds=None):
     """Distinct-site counts per BAA status over `qs`, NULL row last (C89/V96).
 
     baa_status_category is a forward FK, single-valued per site, so a plain
     grouping plus the NULL count partitions `total_sites` exactly. Rows sort
     descending by count, with the `Tanpa status` row (`status: None`) last.
+
+    C91/V99: with `bounds` (a period), count BAA CHANGES inside the window —
+    the `old_value` of each site's earliest `baa_status_category` log row in
+    `[start, next)`, for sites in the narrowed `qs`. A site with no change in
+    the window is absent; NULL/empty `old_value` joins the unset row. So
+    `sum(rows) <= total_sites`.
     """
+    if bounds is None:
+        rows = [
+            {"status": row["baa_status_category__name"], "count": row["n"]}
+            for row in qs.exclude(baa_status_category__isnull=True)
+            .values("baa_status_category__name")
+            .annotate(n=Count("id"))
+            .order_by("-n", "baa_status_category__name")
+        ]
+        nulls = qs.filter(baa_status_category__isnull=True).count()
+        if nulls:
+            rows.append({"status": None, "count": nulls})
+        return rows
+
+    start, nxt = bounds
+    # WIB midnight boundaries as aware datetimes: created_at is a DateTimeField.
+    lo = timezone.make_aware(datetime.combine(start, time.min))
+    hi = timezone.make_aware(datetime.combine(nxt, time.min))
+    logs = SiteChangeLog.objects.filter(
+        member__in=qs,
+        field="baa_status_category",
+        created_at__gte=lo,
+        created_at__lt=hi,
+    )
+    # First log row per member in the window (earliest created_at, then id).
+    seen = set()
+    counts = {}
+    for member_id, old_value in logs.order_by(
+        "member_id", "created_at", "id"
+    ).values_list("member_id", "old_value"):
+        if member_id in seen:
+            continue
+        seen.add(member_id)
+        key = old_value or None
+        counts[key] = counts.get(key, 0) + 1
     rows = [
-        {"status": row["baa_status_category__name"], "count": row["n"]}
-        for row in qs.exclude(baa_status_category__isnull=True)
-        .values("baa_status_category__name")
-        .annotate(n=Count("id"))
-        .order_by("-n", "baa_status_category__name")
+        {"status": status, "count": n}
+        for status, n in sorted(
+            ((k, v) for k, v in counts.items() if k is not None),
+            key=lambda kv: (-kv[1], kv[0]),
+        )
     ]
-    nulls = qs.filter(baa_status_category__isnull=True).count()
-    if nulls:
-        rows.append({"status": None, "count": nulls})
+    if counts.get(None):
+        rows.append({"status": None, "count": counts[None]})
     return rows
 
 
@@ -777,7 +816,9 @@ class SitesViewSet(viewsets.ModelViewSet):
             member_queryset_for(request.user), request.query_params.getlist("group")
         )
         # C88/V96: period narrows the same qs every panel reads, before counts.
-        qs = apply_period_filter(qs, request.query_params.get("period"))
+        period = request.query_params.get("period")
+        qs = apply_period_filter(qs, period)
+        bounds = period_bounds(period)
         now = timezone.now()
         total = qs.count()
         online = active_members_queryset(qs).count()
@@ -815,7 +856,7 @@ class SitesViewSet(viewsets.ModelViewSet):
                 "group_aggregates": groups,
                 "provider_breakdown": provider_breakdown(qs),
                 "sdwan_breakdown": sdwan_breakdown(qs),
-                "baa_breakdown": baa_breakdown(qs),
+                "baa_breakdown": baa_breakdown(qs, bounds),
             }
         )
 
