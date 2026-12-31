@@ -22,6 +22,9 @@ type NotificationItem = {
 };
 type NotificationsPayload = { items: NotificationItem[]; unread: number; latest_id: number };
 
+// C96/V104: three states from existing data — unread count badge, has-items
+// filled bell + dot (all read), empty muted bell. Still clickable when empty.
+
 export function NotificationBell({ visible }: { visible: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -71,7 +74,16 @@ export function NotificationBell({ visible }: { visible: boolean }) {
     <Popover open={open} onOpenChange={(next) => void onOpenChange(next)}>
       <PopoverTrigger asChild>
         <Button size="icon" className="relative" aria-label="Notifikasi perubahan situs">
-          <Bell />
+          {items.length === 0 ? (
+            <Bell className="text-muted-foreground" />
+          ) : unread > 0 ? (
+            <Bell />
+          ) : (
+            <>
+              <Bell className="fill-current" />
+              <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-primary" />
+            </>
+          )}
           {unread > 0 && (
             <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-white">
               {unread > 99 ? "99+" : unread}
