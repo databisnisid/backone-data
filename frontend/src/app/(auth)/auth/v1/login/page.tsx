@@ -43,6 +43,16 @@ export default function LoginV1() {
                 autoComplete="current-password"
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               />
+              <label htmlFor="id_remember" className="flex items-center gap-2 text-sm font-medium">
+                <input
+                  id="id_remember"
+                  name="remember"
+                  type="checkbox"
+                  value="1"
+                  className="size-4 rounded border-input"
+                />
+                Ingat saya (30 hari)
+              </label>
             </div>
             <button
               type="submit"

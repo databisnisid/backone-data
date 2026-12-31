@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 
-import { ACCESS_MAX_AGE, BACKONE_API_URL, COOKIE_ACCESS, COOKIE_REFRESH, REFRESH_MAX_AGE } from "@/config/backend";
+import { BACKONE_API_URL, COOKIE_ACCESS, COOKIE_REFRESH, COOKIE_REMEMBER, REFRESH_MAX_AGE } from "@/config/backend";
 
 function baseCookieOptions() {
   return {
@@ -13,24 +13,25 @@ function baseCookieOptions() {
 
 export async function setAuthCookies(access: string, refresh?: string, remember?: boolean) {
   const store = await cookies();
-  const accessMaxAge = remember ? 30 * 24 * 60 * 60 : ACCESS_MAX_AGE;
-  const refreshMaxAge = remember ? 30 * 24 * 60 * 60 : REFRESH_MAX_AGE;
-  store.set(COOKIE_ACCESS, access, {
-    ...baseCookieOptions(),
-    maxAge: accessMaxAge,
-  });
-  if (refresh) {
-    store.set(COOKIE_REFRESH, refresh, {
-      ...baseCookieOptions(),
-      maxAge: refreshMaxAge,
-    });
-  }
+  // C92/V100: checked -> 30-day persistent cookies; unchecked -> session
+  // cookies (no maxAge, gone on browser close). The bo_remember marker lets
+  // rotateTokens re-issue cookies in the SAME mode.
+  const lifetime = remember ? { maxAge: REFRESH_MAX_AGE } : {};
+  // access cookie is session-only when unchecked too (V100: no Max-Age/Expires)
+  store.set(COOKIE_ACCESS, access, { ...baseCookieOptions(), ...lifetime });
+  if (refresh) store.set(COOKIE_REFRESH, refresh, { ...baseCookieOptions(), ...lifetime });
+  store.set(COOKIE_REMEMBER, remember ? "1" : "", { ...baseCookieOptions(), ...lifetime });
+}
+
+export function isRememberModeFromCookie(value: string | undefined) {
+  return value === "1";
 }
 
 export async function clearAuthCookies() {
   const store = await cookies();
   store.delete(COOKIE_ACCESS);
   store.delete(COOKIE_REFRESH);
+  store.delete(COOKIE_REMEMBER);
 }
 
 export async function getAccessToken() {
@@ -54,7 +55,11 @@ export async function rotateTokens(): Promise<boolean> {
     return false;
   }
   const data = (await res.json()) as { access: string; refresh?: string };
-  await setAuthCookies(data.access, data.refresh ?? refresh);
+  await setAuthCookies(
+    data.access,
+    data.refresh ?? refresh,
+    isRememberModeFromCookie(store.get(COOKIE_REMEMBER)?.value),
+  );
   return true;
 }
 

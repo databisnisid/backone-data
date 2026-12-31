@@ -21,6 +21,7 @@ export async function POST(req: Request) {
       username: formData.get("username")?.toString(),
       password: formData.get("password")?.toString(),
       next: formData.get("next")?.toString(),
+      remember: formData.get("remember") != null,
     };
   }
 
