@@ -376,61 +376,58 @@ def sdwan_breakdown(qs):
 
 
 def baa_breakdown(qs, bounds=None):
-    """Distinct-site counts per BAA status over `qs`, NULL row last (C89/V96).
+    """Per-status BAA site counts over `qs`, NULL row last, zero counts kept (C89/V96).
 
-    baa_status_category is a forward FK, single-valued per site, so a plain
-    grouping plus the NULL count partitions `total_sites` exactly. Rows sort
-    descending by count, with the `Tanpa status` row (`status: None`) last.
+    Every `BaaStatus` name is listed (count 0 included) and `status: None`
+    (`Tanpa status`) is always present, so rows sum to `total_sites`.
 
-    C91/V99: with `bounds` (a period), count BAA CHANGES inside the window —
-    the `old_value` of each site's earliest `baa_status_category` log row in
-    `[start, next)`, for sites in the narrowed `qs`. A site with no change in
-    the window is absent; NULL/empty `old_value` joins the unset row. So
-    `sum(rows) <= total_sites`.
+    C91/V99: with `bounds` (a period), the card is the replayed BAA state at
+    the END of the window for each site in the narrowed `qs`: latest
+    `new_value` before `next_start`, else the `old_value` of the first log at/
+    after `next_start`, else the site's current status.
     """
     if bounds is None:
-        rows = [
-            {"status": row["baa_status_category__name"], "count": row["n"]}
+        counts = {
+            row["baa_status_category__name"]: row["n"]
             for row in qs.exclude(baa_status_category__isnull=True)
             .values("baa_status_category__name")
             .annotate(n=Count("id"))
-            .order_by("-n", "baa_status_category__name")
-        ]
-        nulls = qs.filter(baa_status_category__isnull=True).count()
-        if nulls:
-            rows.append({"status": None, "count": nulls})
-        return rows
+            .order_by()
+        }
+        return _baa_rows(counts, qs.filter(baa_status_category__isnull=True).count())
 
-    start, nxt = bounds
-    # WIB midnight boundaries as aware datetimes: created_at is a DateTimeField.
-    lo = timezone.make_aware(datetime.combine(start, time.min))
+    _, nxt = bounds
     hi = timezone.make_aware(datetime.combine(nxt, time.min))
-    logs = SiteChangeLog.objects.filter(
-        member__in=qs,
-        field="baa_status_category",
-        created_at__gte=lo,
-        created_at__lt=hi,
-    )
-    # First log row per member in the window (earliest created_at, then id).
-    seen = set()
+    before, after = {}, {}
+    for member_id, new_value, old_value, created_at in SiteChangeLog.objects.filter(
+        member__in=qs, field="baa_status_category"
+    ).order_by("created_at", "id").values_list(
+        "member_id", "new_value", "old_value", "created_at"
+    ):
+        if created_at < hi:
+            before[member_id] = new_value
+        elif member_id not in after:
+            after[member_id] = old_value
     counts = {}
-    for member_id, old_value in logs.order_by(
-        "member_id", "created_at", "id"
-    ).values_list("member_id", "old_value"):
-        if member_id in seen:
-            continue
-        seen.add(member_id)
-        key = old_value or None
+    for member_id, current in qs.values_list("id", "baa_status_category__name"):
+        if member_id in before:
+            key = before[member_id]
+        elif member_id in after:
+            key = after[member_id]
+        else:
+            key = current
+        key = key or None
         counts[key] = counts.get(key, 0) + 1
-    rows = [
-        {"status": status, "count": n}
-        for status, n in sorted(
-            ((k, v) for k, v in counts.items() if k is not None),
-            key=lambda kv: (-kv[1], kv[0]),
-        )
-    ]
-    if counts.get(None):
-        rows.append({"status": None, "count": counts[None]})
+    nulls = counts.pop(None, 0)
+    return _baa_rows(counts, nulls)
+
+
+def _baa_rows(counts, nulls):
+    """Rows for every BaaStatus (zero counts included), desc, NULL last (C89)."""
+    names = set(BaaStatus.objects.values_list("name", flat=True)) | set(counts)
+    rows = [{"status": name, "count": counts.get(name, 0)} for name in names]
+    rows.sort(key=lambda r: (-r["count"], r["status"]))
+    rows.append({"status": None, "count": nulls})
     return rows
 
 
