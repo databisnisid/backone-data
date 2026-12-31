@@ -1977,15 +1977,18 @@ class DashboardPeriodAndBaaBreakdownTest(TestCase):
         for name in BaaStatus.objects.values_list("name", flat=True):
             self.assertIn(name, by)  # zero-count statuses still listed
 
-    def test_baa_breakdown_narrows_with_period(self):
-        # C91/V99: period card partitions the online_at window scope; no logs → current status.
+    def test_period_baa_scope_is_all_group_sites_not_online_at(self):
+        # C91/V99: the period narrows time, NOT the BAA card scope — every site
+        # of the group-scoped qs is counted, whatever its online_at.
         stats = self._stats(period="this_month")
         rows = stats["baa_breakdown"]
-        self.assertEqual(sum(r["count"] for r in rows), stats["total_sites"])
+        self.assertEqual(sum(r["count"] for r in rows), 4)  # all 4 org sites
+        self.assertEqual(stats["total_sites"], 2)  # online_at window only
         by = {r["status"]: r["count"] for r in rows}
-        self.assertEqual(by.get("Active Link"), 1)  # in_month
+        self.assertEqual(by.get("Active Link"), 2)  # in_month + next_month
         self.assertEqual(by.get("Upgrade Link"), 1)  # in_month_last
         self.assertIsNone(rows[-1]["status"])
+        self.assertEqual(rows[-1]["count"], 1)  # null_time
 
     def _log(self, member, old, new, when, action="update"):
         from .models import SiteChangeLog
@@ -2014,7 +2017,7 @@ class DashboardPeriodAndBaaBreakdownTest(TestCase):
         self._log(self.in_month, "New Link", "Upgrade Link", self._in_month_dt(hour=10))
         by, _ = self._baa("this_month")
         self.assertEqual(by["Upgrade Link"], 2)
-        self.assertEqual(by["Active Link"], 0)
+        self.assertEqual(by["Active Link"], 1)  # next_month only
 
     def test_period_baa_latest_change_in_window_wins(self):
         # C91: full replay to next_start — latest new_value before window end.
@@ -2035,7 +2038,8 @@ class DashboardPeriodAndBaaBreakdownTest(TestCase):
         self._log(self.in_month, "New Link", "Active Link", after)
         by, _ = self._baa("this_month")
         self.assertEqual(by["New Link"], 1)  # in_month replayed as pre-change
-        self.assertEqual(by["Upgrade Link"], 1)  # in_month_last, no log
+        self.assertEqual(by["Active Link"], 1)  # next_month, no log
+        self.assertEqual(by["Upgrade Link"], 1)  # in_month_last
 
     def test_period_baa_post_window_empty_old_value_joins_unset(self):
         # C91: empty old_value fallback joins the status:null row, sorted last.
@@ -2048,7 +2052,7 @@ class DashboardPeriodAndBaaBreakdownTest(TestCase):
         self._log(self.in_month, "", "Active Link", after)
         by, stats = self._baa("this_month")
         self.assertIsNone(stats["baa_breakdown"][-1]["status"])
-        self.assertEqual(by[None], 1)
+        self.assertEqual(by[None], 2)  # null_time + in_month fallback
 
     def test_period_baa_replays_log_before_window(self):
         # V99: logs before the window are replayed, not ignored.
@@ -2059,22 +2063,27 @@ class DashboardPeriodAndBaaBreakdownTest(TestCase):
         self._log(self.in_month, "New Link", "Relokasi", before)
         by, _ = self._baa("this_month")
         self.assertEqual(by["Relokasi"], 1)  # in_month's state at window end
-        self.assertEqual(by["Active Link"], 0)  # its current status is not used
+        self.assertEqual(by["Active Link"], 1)  # next_month, no log
 
-    def test_period_baa_excludes_site_outside_online_at_window(self):
-        # C91/V99: a site outside the online_at window contributes nothing.
+    def test_period_baa_counts_site_outside_online_at_window(self):
+        # C91/V99: a BAA change on a site with online_at in a later window
+        # still shows under this_month (prod: SIAB9107 online_at 2023).
         self._log(self.next_month, "New Link", "Relokasi", self._in_month_dt())
         by, stats = self._baa("this_month")
-        self.assertEqual(sum(by.values()), stats["total_sites"])
-        self.assertEqual(by["Relokasi"], 0)
+        self.assertEqual(by["Relokasi"], 1)
+        self.assertEqual(sum(by.values()), 4)  # group-scoped site count
+        self.assertEqual(stats["total_sites"], 2)
 
-    def test_baa_sum_equals_total_in_both_modes(self):
-        # V96/V99: rows partition total_sites under a period too.
+    def test_baa_sum_equals_scope_site_count_in_both_modes(self):
+        # V96/V99: all time sums to total_sites; period sums to the group-scoped
+        # site count (4), not to the online_at-window total_sites (2).
         self._log(self.in_month, "New Link", "Active Link", self._in_month_dt())
         by, stats = self._baa("this_month")
-        self.assertEqual(sum(by.values()), stats["total_sites"])
+        self.assertEqual(sum(by.values()), 4)
+        self.assertEqual(stats["total_sites"], 2)
         all_by, all_stats = self._baa()
         self.assertEqual(sum(all_by.values()), all_stats["total_sites"])
+        self.assertEqual(sum(all_by.values()), 4)
 
     def test_group_aggregates_unchanged_by_period(self):
         # C88/V96: picker list stays org-wide.

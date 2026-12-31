@@ -813,7 +813,10 @@ class SitesViewSet(viewsets.ModelViewSet):
             member_queryset_for(request.user), request.query_params.getlist("group")
         )
         # C88/V96: period narrows the same qs every panel reads, before counts.
+        # C91/V99: the Status BAA card is the exception — it replays BAA state
+        # at window end over the group-scoped qs WITHOUT the online_at filter.
         period = request.query_params.get("period")
+        baa_qs = qs
         qs = apply_period_filter(qs, period)
         bounds = period_bounds(period)
         now = timezone.now()
@@ -853,7 +856,7 @@ class SitesViewSet(viewsets.ModelViewSet):
                 "group_aggregates": groups,
                 "provider_breakdown": provider_breakdown(qs),
                 "sdwan_breakdown": sdwan_breakdown(qs),
-                "baa_breakdown": baa_breakdown(qs, bounds),
+                "baa_breakdown": baa_breakdown(baa_qs, bounds),
             }
         )
 
