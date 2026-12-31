@@ -16,6 +16,9 @@ FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+# Next.js standalone binds to process.env.HOSTNAME; Docker sets it to the
+# container id, so pin 0.0.0.0 to accept traffic from other swarm nodes.
+ENV HOSTNAME=0.0.0.0
 RUN addgroup -S app && adduser -S app -G app
 COPY --from=builder /app/package.json /app/package-lock.json ./
 COPY --from=builder /app/.next/standalone ./
