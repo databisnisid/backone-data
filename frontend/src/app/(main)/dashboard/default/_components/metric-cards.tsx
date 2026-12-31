@@ -390,10 +390,11 @@ export function BaaBreakdown() {
   const stats = useStats();
 
   // C89/C91/V99: every BaaStatus is listed (count 0 included) plus an
-  // always-present `Tanpa status` row; rows partition total_sites in both
-  // modes (all time and period), so the bar base is always total_sites.
+  // always-present `Tanpa status` row; rows partition the group-scoped site
+  // set in both modes. Under a period that set is NOT `total_sites` (which is
+  // the online_at window count), so the bar base and badge read the row sum.
   const rows = stats?.baa_breakdown ?? [];
-  const total = stats?.total_sites ?? 0;
+  const total = rows.reduce((sum, r) => sum + r.count, 0);
 
   return (
     <Card>
