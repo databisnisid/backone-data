@@ -730,6 +730,55 @@ def _apply_workbook(request, upload):
             changed_rows.append([entry["sheet"], entry["row"], n])
     return problems, changed, changed_rows, writes
 
+def _notification_items(rows):
+    """C94/V102: collapse log rows of one save into items, newest first.
+
+    Rows sharing (member, batch_id, action) are one item; a NULL batch_id
+    (one-off save) is one item per row, keyed by its own id.
+    """
+    groups = {}
+    for row in rows:
+        key = (row.member_id, row.batch_id, row.action) if row.batch_id else (
+            row.member_id, None, row.action, row.id,
+        )
+        groups.setdefault(key, []).append(row)
+    items = []
+    for rows in groups.values():
+        rows.sort(key=lambda r: r.id)
+        items.append(
+            {
+                "id": rows[-1].id,
+                "max_log_id": rows[-1].id,
+                "member": rows[-1].member_id,
+                "site_name": rows[-1].member.name,
+                "action": rows[-1].action,
+                "user": rows[-1].user.username if rows[-1].user else None,
+                "fields": [
+                    {"field": r.field, "old_value": r.old_value, "new_value": r.new_value}
+                    for r in rows
+                ],
+                "created_at": rows[-1].created_at,
+            }
+        )
+    items.sort(key=lambda i: i["max_log_id"], reverse=True)
+    return items
+
+
+def _serialize_notification_items(items):
+    return [
+        {
+            "id": i["id"],
+            "member": i["member"],
+            "site_name": i["site_name"],
+            "action": i["action"],
+            "user": i["user"],
+            "fields": i["fields"],
+            "created_at": i["created_at"].isoformat(),
+        }
+        for i in items
+    ]
+
+
 class SiteChangeLogSerializer(serializers.ModelSerializer):
     user = serializers.CharField(source="user.username", read_only=True, default=None)
     site = serializers.CharField(source="member.name", read_only=True)
@@ -1040,6 +1089,60 @@ class SitesViewSet(viewsets.ModelViewSet):
             for write in writes:
                 write()
         return Response(body)
+
+    @action(detail=False, methods=["get"], url_path="notifications")
+    def notifications(self, request):
+        """C93/C94: header bell — one item per site per save batch, org-scoped.
+
+        Scope: member_queryset_for(user), NEVER narrowed by group (V101).
+        External / External Network are refused (can_read_history).
+        """
+        if not can_read_history(request.user):
+            raise PermissionDenied("Notifications are internal-only.")
+        visible = member_queryset_for(request.user)
+        # Recent log window only: the bell is a feed, not an archive.
+        rows = list(
+            SiteChangeLog.objects.filter(member__in=visible)
+            .select_related("user", "member")
+            .order_by("-id")[:500]
+        )
+        grouped = _notification_items(rows)
+        latest = grouped[0]["max_log_id"] if grouped else 0
+        since = request.query_params.get("since")
+        shown = (
+            [i for i in grouped if i["max_log_id"] > int(since)]
+            if since and since.isdigit()
+            else grouped
+        )
+        watermark = request.user.last_seen_change_id
+        unread = sum(1 for i in grouped if i["max_log_id"] > watermark)
+        return Response(
+            {
+                "items": _serialize_notification_items(shown[:20]),
+                "unread": unread,
+                "latest_id": latest,
+                "seen_id": watermark,
+            }
+        )
+
+    @action(detail=False, methods=["post"], url_path="notifications/seen")
+    def notifications_seen(self, request):
+        """C94/V102: opening the dropdown sets the watermark to the newest
+        visible log id, clearing the badge until a later change."""
+        if not can_read_history(request.user):
+            raise PermissionDenied("Notifications are internal-only.")
+        visible = member_queryset_for(request.user)
+        latest = (
+            SiteChangeLog.objects.filter(member__in=visible)
+            .order_by("-id")
+            .values_list("id", flat=True)[:1]
+            .first()
+            or 0
+        )
+        if latest > request.user.last_seen_change_id:
+            request.user.last_seen_change_id = latest
+            request.user.save(update_fields=["last_seen_change_id"])
+        return Response({"unread": 0, "seen_id": latest})
 
     @action(detail=True, methods=["get"], url_path="history")
     def history(self, request, pk=None):

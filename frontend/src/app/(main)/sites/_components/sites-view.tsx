@@ -175,7 +175,9 @@ export function SitesView() {
   const [pageSize, setPageSize] = React.useState(0);
   const [hasNext, setHasNext] = React.useState(false);
   const [page, setPage] = React.useState(1);
-  const [search, setSearch] = React.useState("");
+  const searchParams = useSearchParams();
+  // C94: bell items land here as `/sites?search=<site name>` — seeded once.
+  const [search, setSearch] = React.useState(() => searchParams.get("search") ?? "");
   const [providers, setProviders] = React.useState<string[]>([]);
   // C65: seeded from `?group=` once and never written back — like the provider
   // dropdown (T62), this control does not drive the address bar.
@@ -183,7 +185,6 @@ export function SitesView() {
   // V62: slice links land here as `/sites?sdwan=<name>&status=active`. Seeded
   // once from the URL and never written back — `status` stays URL-only, so no
   // visible status control returns (C52).
-  const searchParams = useSearchParams();
   const [sdwan] = React.useState(() => searchParams.get("sdwan") ?? "");
   const [status] = React.useState(() => searchParams.get("status") ?? "");
   // V63: `Top Networks` rows land here as `/sites?network=<id>` — repeatable,

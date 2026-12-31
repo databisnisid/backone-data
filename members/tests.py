@@ -2097,3 +2097,94 @@ class DashboardPeriodAndBaaBreakdownTest(TestCase):
         rows = {r["name"]: r["sites"] for r in stats["top_networks"]}
         # this_month holds both in-month sites; both sit on the same network.
         self.assertEqual(rows.get("NetP"), 2)
+
+
+class NotificationsBellTest(TestCase):
+    """C93/C94/V101/V102: header bell over SiteChangeLog."""
+
+    def setUp(self):
+        from django.contrib.auth.models import Group
+        from rest_framework.test import APIClient
+
+        from .changelog import log_changes
+        from .models import SiteChangeLog
+
+        self.api = APIClient()
+        self.log_changes = log_changes
+        self.SiteChangeLog = SiteChangeLog
+        self.org_a = Organizations.objects.create(name="OrgA")
+        self.org_b = Organizations.objects.create(name="OrgB")
+        self.net_a = Networks.objects.create(name="NetA", network_id="NA")
+        self.net_b = Networks.objects.create(name="NetB", network_id="NB")
+        self.org_a.networks.add(self.net_a)
+        self.org_b.networks.add(self.net_b)
+        self.site_a = Members.objects.create(name="SiteA", member_id="A1", network=self.net_a)
+        self.site_a2 = Members.objects.create(name="SiteA2", member_id="A2", network=self.net_a)
+        self.site_b = Members.objects.create(name="SiteB", member_id="B1", network=self.net_b)
+        self.staff = User.objects.create_user(username="staff", password="p", organization=self.org_a)
+        self.staff.groups.add(Group.objects.get_or_create(name="Support")[0])
+        self.other_org = User.objects.create_user(username="other", password="p", organization=self.org_b)
+        self.other_org.groups.add(Group.objects.get_or_create(name="Sales")[0])
+        self.external = User.objects.create_user(username="ext", password="p", organization=self.org_a)
+        self.external.groups.add(Group.objects.get_or_create(name="External")[0])
+
+    def _log(self, member, old, new, field="notes", action="update", batch_id=None):
+        return self.log_changes(member, self.staff, action, {field: old}, batch_id=batch_id)
+
+    def _get(self, user, **params):
+        self.api.force_authenticate(user)
+        return self.api.get("/api/members/sites/notifications/", params)
+
+    def _seen(self, user):
+        self.api.force_authenticate(user)
+        return self.api.post("/api/members/sites/notifications/seen/")
+
+    def test_one_item_per_save_batch_with_all_fields(self):
+        # C94/V102: N changed fields in one save -> ONE item with N fields.
+        self.log_changes(self.site_a, self.staff, "update", {"notes": "a", "ip_address": "1.1.1.1"})
+        body = self._get(self.staff).json()
+        self.assertEqual(len(body["items"]), 1)
+        self.assertEqual(len(body["items"][0]["fields"]), 2)
+        self.assertEqual(body["unread"], 1)
+
+    def test_two_sites_two_items_newest_first(self):
+        self._log(self.site_a, "x", "y")
+        self._log(self.site_a2, "x", "y")
+        body = self._get(self.staff).json()
+        self.assertEqual([i["site_name"] for i in body["items"]], ["SiteA2", "SiteA"])
+        self.assertEqual(body["unread"], 2)
+
+    def test_external_and_other_org_are_fenced(self):
+        # V101: External 403; another org's user sees none of our sites.
+        self._log(self.site_a, "x", "y")
+        self.assertEqual(self._get(self.external).status_code, 403)
+        self.assertEqual(self._seen(self.external).status_code, 403)
+        self.assertEqual(self._get(self.other_org).json()["items"], [])
+        self.assertEqual(self._get(self.other_org).json()["unread"], 0)
+
+    def test_watermark_clears_unread_and_new_change_raises_again(self):
+        # V102: seen sets watermark; a later change raises unread to 1 only.
+        self._log(self.site_a, "x", "y")
+        self.assertEqual(self._get(self.staff).json()["unread"], 1)
+        self.assertEqual(self._seen(self.staff).json(), {"unread": 0, "seen_id": self.SiteChangeLog.objects.last().id})
+        body = self._get(self.staff).json()
+        self.assertEqual(body["unread"], 0)
+        self.assertEqual(len(body["items"]), 1)  # list still readable
+        self._log(self.site_a2, "x", "y")
+        body = self._get(self.staff).json()
+        self.assertEqual(body["unread"], 1)
+        self.assertEqual(body["items"][0]["site_name"], "SiteA2")
+
+    def test_sync_like_rows_produce_no_notification(self):
+        # V101: no SiteChangeLog rows => no items (hourly sync is unlogged).
+        Members.objects.create(name="Synced", member_id="S1", network=self.net_a)
+        body = self._get(self.staff).json()
+        self.assertEqual(body["items"], [])
+        self.assertEqual(body["unread"], 0)
+
+    def test_since_cursor_filters_items(self):
+        self._log(self.site_a, "x", "y")
+        first = self._get(self.staff).json()["items"][0]["id"]
+        self._log(self.site_a2, "x", "y")
+        body = self._get(self.staff, since=first).json()
+        self.assertEqual([i["site_name"] for i in body["items"]], ["SiteA2"])

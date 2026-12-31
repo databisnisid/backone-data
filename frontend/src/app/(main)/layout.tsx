@@ -12,7 +12,9 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/s
 import { getPreference } from "@/server/server-actions";
 
 import { LayoutControls } from "@/app/(main)/dashboard/_components/header/layout-controls";
+import { NotificationBell } from "@/app/(main)/dashboard/_components/header/notification-bell";
 import { ThemeSwitcher } from "@/app/(main)/dashboard/_components/header/theme-switcher";
+import { isExternalNavHidden } from "@/lib/nav-access";
 
 async function getCurrentUser(): Promise<NavUserInfo> {
   try {
@@ -82,6 +84,9 @@ export default async function Layout({ children }: Readonly<{ children: ReactNod
                 orientation="vertical"
                 className="mx-2 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"
               />
+            </div>
+            <div className="flex items-center gap-1 lg:gap-2">
+              <NotificationBell visible={user.isSuperuser || !isExternalNavHidden(user.groups ?? [])} />
             </div>
           </div>
         </header>

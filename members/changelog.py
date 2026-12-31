@@ -6,6 +6,8 @@ and never imports this module, which is what makes V81's "sync adds zero rows"
 hold by construction rather than by a flag.
 """
 
+import uuid
+
 from .models import SiteChangeLog
 
 
@@ -26,7 +28,12 @@ def snapshot(instance, fields):
 
 
 def log_changes(instance, user, action, before, batch_id=None, clear=False):
-    """Append one row per field whose stored value actually changed."""
+    """Append one row per field whose stored value actually changed.
+
+    C94: every save gets a batch_id so the header bell can collapse its rows
+    into ONE notification item per site.
+    """
+    batch_id = batch_id or uuid.uuid4()
     after = {field: None for field in before} if clear else snapshot(instance, before)
     member = getattr(instance, "member", instance)
     rows = [
