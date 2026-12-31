@@ -388,24 +388,35 @@ export function SdwanBreakdown() {
 // C89: Status BAA card — rows per status + `Tanpa status`, read-only bars.
 export function BaaBreakdown() {
   const stats = useStats();
+  // C91/V99: under a period the rows are BAA CHANGES in the window (first
+  // change per site, old status), so the card must not claim they sum to the
+  // site total — the caption changes and the bar base is the row sum.
+  const period = useSelectedPeriod();
+  const isPeriod = period !== "";
 
   const rows = stats?.baa_breakdown ?? [];
   const total = stats?.total_sites ?? 0;
+  const rowSum = rows.reduce((sum, r) => sum + r.count, 0);
+  const base = isPeriod ? rowSum : total;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Status BAA</CardTitle>
-        <CardDescription>Situs per status BAA</CardDescription>
+        <CardDescription>
+          {isPeriod ? "Perubahan status BAA pada periode terpilih" : "Situs per status BAA"}
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {!stats && <p className="text-muted-foreground text-sm">Loading…</p>}
         {stats && rows.length === 0 && (
-          <p className="text-muted-foreground text-sm">Tidak ada data BAA.</p>
+          <p className="text-muted-foreground text-sm">
+            {isPeriod ? "Tidak ada perubahan status BAA." : "Tidak ada data BAA."}
+          </p>
         )}
         {rows.map((r) => {
           const label = r.status ?? "Tanpa status";
-          const pct = share(r.count, total);
+          const pct = share(r.count, base);
           const rounded = Math.round(pct);
           return (
             <div key={label} className="space-y-1">
@@ -426,7 +437,9 @@ export function BaaBreakdown() {
         })}
         {stats && rows.length > 0 && (
           <Badge variant="secondary" className="mt-2">
-            {total.toLocaleString("id-ID")} situs
+            {isPeriod
+              ? `${rowSum.toLocaleString("id-ID")} perubahan situs`
+              : `${total.toLocaleString("id-ID")} situs`}
           </Badge>
         )}
       </CardContent>
