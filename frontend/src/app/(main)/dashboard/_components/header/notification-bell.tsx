@@ -58,6 +58,13 @@ export function NotificationBell({ visible }: { visible: boolean }) {
     }
   }
 
+  async function clearAll() {
+    const res = await fetch("/api/backend/members/sites/notifications/clear/", { method: "POST" });
+    if (!res.ok) return;
+    setItems([]);
+    setUnread(0);
+  }
+
   if (!visible) return null;
 
   return (
@@ -73,7 +80,12 @@ export function NotificationBell({ visible }: { visible: boolean }) {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 p-0">
-        <div className="border-b px-3 py-2 font-medium text-sm">Perubahan Situs Terbaru</div>
+        <div className="flex items-center justify-between border-b px-3 py-2">
+          <span className="font-medium text-sm">Perubahan Situs Terbaru</span>
+          <Button size="sm" variant="ghost" disabled={items.length === 0} onClick={() => void clearAll()}>
+            Bersihkan
+          </Button>
+        </div>
         <div className="max-h-96 overflow-y-auto">
           {items.length === 0 && (
             <p className="px-3 py-6 text-center text-muted-foreground text-sm">Belum ada perubahan.</p>
@@ -85,7 +97,7 @@ export function NotificationBell({ visible }: { visible: boolean }) {
               className="w-full border-b px-3 py-2 text-left text-sm last:border-b-0 hover:bg-muted"
               onClick={() => {
                 setOpen(false);
-                router.push(`/sites?search=${encodeURIComponent(item.site_name)}`);
+                router.push(`/sites?site=${item.member}`);
               }}
             >
               <div className="flex items-center justify-between gap-2">

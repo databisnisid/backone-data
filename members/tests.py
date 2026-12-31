@@ -2182,6 +2182,30 @@ class NotificationsBellTest(TestCase):
         self.assertEqual(body["items"], [])
         self.assertEqual(body["unread"], 0)
 
+    def test_clear_hides_list_and_new_change_reappears(self):
+        # C95/V103: clear hides items up to the newest log id; badge stays 0;
+        # a later change shows as the single new item.
+        from django.contrib.auth.models import Group
+
+        self._log(self.site_a, "x", "y")
+        self.api.force_authenticate(self.staff)
+        r = self.api.post("/api/members/sites/notifications/clear/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["unread"], 0)
+        body = self._get(self.staff).json()
+        self.assertEqual(body["items"], [])
+        self.assertEqual(body["unread"], 1)  # watermark untouched: badge still shows
+        self.assertEqual(self._seen(self.staff).json()["unread"], 0)
+        self._log(self.site_a2, "x", "y")
+        body = self._get(self.staff).json()
+        self.assertEqual([i["site_name"] for i in body["items"]], ["SiteA2"])
+        self.assertEqual(body["unread"], 1)
+
+    def test_clear_is_internal_only(self):
+        # V103: External gets 403 from clear/.
+        self.api.force_authenticate(self.external)
+        self.assertEqual(self.api.post("/api/members/sites/notifications/clear/").status_code, 403)
+
     def test_since_cursor_filters_items(self):
         self._log(self.site_a, "x", "y")
         first = self._get(self.staff).json()["items"][0]["id"]

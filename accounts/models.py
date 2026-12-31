@@ -33,5 +33,7 @@ class User(AbstractUser):
     )
     # C94: per-user watermark for the header bell — max SiteChangeLog id seen.
     last_seen_change_id = models.BigIntegerField(default=0)
+    # C95: per-user clear watermark — items at or below this log id are hidden.
+    cleared_change_id = models.BigIntegerField(default=0)
 
 

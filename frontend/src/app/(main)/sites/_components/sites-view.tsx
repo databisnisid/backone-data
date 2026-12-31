@@ -27,7 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-import { fetchGroups, fetchMe, fetchMemberOptions, fetchProviders, fetchSites, patchSite } from "./api";
+import { fetchGroups, fetchMe, fetchMemberOptions, fetchProviders, fetchSite, fetchSites, patchSite } from "./api";
 import { CreateSiteDialog } from "./create-site-dialog";
 import { ImportDialog } from "./import-dialog";
 import {
@@ -195,7 +195,14 @@ export function SitesView() {
   const [providerOptions, setProviderOptions] = React.useState<string[]>([]);
   // C84/V87: display-only AM map for filter labels; value stays bare name.
   const [providerAm, setProviderAm] = React.useState<Record<string, string>>({});
-  const [editingId, setEditingId] = React.useState<number | null>(null);
+  // C95: bell items land here as `/sites?site=<id>` — open that row inline.
+  // Re-derive on every search-param change so a bell click while /sites is
+  // already mounted still opens (the page does not remount on client nav).
+  const siteSeed = (() => {
+    const raw = searchParams.get("site");
+    return raw && /^\d+$/.test(raw) ? Number(raw) : null;
+  })();
+  const [editingId, setEditingId] = React.useState<number | null>(siteSeed);
   const [loading, setLoading] = React.useState(true);
   const [createOpen, setCreateOpen] = React.useState(false);
   const [importOpen, setImportOpen] = React.useState(false);
@@ -238,7 +245,16 @@ export function SitesView() {
     setLoading(true);
     try {
       const data = await fetchSites({ page, search, providers, groups, sdwan, status, networks });
-      setRows(data.results);
+      let results = data.results;
+      if (siteSeed && !results.some((r) => r.id === siteSeed)) {
+        // C95: off-page bell target — fetch and prepend so it can open inline.
+        try {
+          results = [await fetchSite(siteSeed), ...results];
+        } catch {
+          setEditingId(null);
+        }
+      }
+      setRows(results);
       setTotal(data.count);
       setHasNext(Boolean(data.next));
       // A full page (one with `next`) reveals the served size; page 1 reveals it
@@ -249,11 +265,23 @@ export function SitesView() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, providers, groups, sdwan, status, networks]);
+  }, [page, search, providers, groups, sdwan, status, networks, siteSeed]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  // C95: a bell click navigates to /sites?site=<id> without remounting this
+  // view, so open the target whenever the seed changes.
+  React.useEffect(() => {
+    if (siteSeed) setEditingId(siteSeed);
+  }, [siteSeed]);
+
+  // C95: scroll the bell-opened row into view once the table renders it.
+  React.useEffect(() => {
+    if (editingId == null) return;
+    document.querySelector(`[data-site-id="${editingId}"]`)?.scrollIntoView({ block: "center" });
+  }, [editingId, rows]);
 
   const applyEdit = React.useCallback((updated: SiteRow) => {
     setRows((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
@@ -313,7 +341,7 @@ export function SitesView() {
             <TableBody>
               {rows.map((row) =>
                 editingId === row.id ? (
-                  <TableRow key={row.id}>
+                  <TableRow key={row.id} data-site-id={row.id}>
                     <TableCell colSpan={colSpan}>
                       <SiteEditForm
                         me={me}
@@ -325,7 +353,11 @@ export function SitesView() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  <TableRow key={row.id} className={!row.is_online ? "text-muted-foreground" : undefined}>
+                  <TableRow
+                    key={row.id}
+                    data-site-id={row.id}
+                    className={!row.is_online ? "text-muted-foreground" : undefined}
+                  >
                     <Cols me={me} cols={cols} row={row} onEdit={setEditingId} />
                   </TableRow>
                 ),

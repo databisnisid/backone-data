@@ -1115,6 +1115,8 @@ class SitesViewSet(viewsets.ModelViewSet):
             else grouped
         )
         watermark = request.user.last_seen_change_id
+        cleared = request.user.cleared_change_id
+        shown = [i for i in shown if i["max_log_id"] > cleared]
         unread = sum(1 for i in grouped if i["max_log_id"] > watermark)
         return Response(
             {
@@ -1124,6 +1126,28 @@ class SitesViewSet(viewsets.ModelViewSet):
                 "seen_id": watermark,
             }
         )
+
+    @action(detail=False, methods=["post"], url_path="notifications/clear")
+    def notifications_clear(self, request):
+        """C95/V103: "Bersihkan" — hide every item up to the newest visible log id.
+
+        Independent of the seen watermark: clearing the list never changes the
+        badge state, and opening the bell never resurrects a cleared item.
+        """
+        if not can_read_history(request.user):
+            raise PermissionDenied("Notifications are internal-only.")
+        visible = member_queryset_for(request.user)
+        latest = (
+            SiteChangeLog.objects.filter(member__in=visible)
+            .order_by("-id")
+            .values_list("id", flat=True)[:1]
+            .first()
+            or 0
+        )
+        if latest > request.user.cleared_change_id:
+            request.user.cleared_change_id = latest
+            request.user.save(update_fields=["cleared_change_id"])
+        return Response({"unread": 0, "cleared_id": latest})
 
     @action(detail=False, methods=["post"], url_path="notifications/seen")
     def notifications_seen(self, request):
